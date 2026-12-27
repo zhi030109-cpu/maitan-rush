@@ -45,7 +45,7 @@ button:disabled{opacity:.45}
 <body>
 <header>
 <h1>脉探市场捡漏</h1>
-<p>账号密码登录，批量下单（意向单价+数量，平台配最优挂单），快付通余额自动支付。2路100毫秒连打，频繁退避3秒，锁单成功立刻快付通余额付款并微信推送。</p>
+<p>账号密码登录，批量下单（意向单价+数量，平台配最优挂单），快付通余额自动支付。2路50毫秒连打，频繁退避3秒，锁单成功立刻快付通余额付款并微信推送。</p>
 </header>
 
 <section>
@@ -342,7 +342,7 @@ async function batchWorker(acc,ctx){
       log(maskPhone(acc.phone)+" 请求异常："+e.message);
       await sleep(1000);
     }
-    await sleep(100);
+    await sleep(50);
   }
 }
 async function runBatch(name,price,num,source){
