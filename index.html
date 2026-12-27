@@ -45,7 +45,7 @@ button:disabled{opacity:.45}
 <body>
 <header>
 <h1>脉探市场捡漏</h1>
-<p>账号验证码登录，批量下单（意向单价+数量，平台配最优挂单），汇付钱包提取链接支付。2路200毫秒连打，频繁退避2.5秒，锁单先微信推送再捞汇付链接。</p>
+<p>账号验证码登录，批量下单（意向单价+数量，平台配最优挂单），快付通余额自动支付。2路200毫秒连打，频繁退避2.5秒，锁单成功立刻快付通余额付款并微信推送。</p>
 </header>
 
 <section>
@@ -53,7 +53,7 @@ button:disabled{opacity:.45}
 <div id="accList"></div>
 <input id="newPhone" inputmode="tel" placeholder="手机号">
 <button id="btnAddAcc">添加账号</button>
-<p class="tip">每号点发验证码，填短信验证码登录，token只存本机浏览器。登录后检查汇付钱包是否开通，未开通的号跳过不抢。token失效需重新验证码登录。</p>
+<p class="tip">每号点发验证码，填短信验证码登录，token只存本机浏览器。登录后检查快付通是否开通及余额，未开通或余额不足的号跳过不抢。token失效需重新验证码登录。</p>
 </section>
 
 <section>
@@ -70,9 +70,10 @@ button:disabled{opacity:.45}
 <input id="watchPrice" inputmode="decimal" placeholder="单价（意向单价）">
 <input id="watchNum" inputmode="numeric" placeholder="数量" value="10">
 </div>
-<label class="chk"><input type="checkbox" id="autoPay"> 自动支付（填支付密码）</label>
-<input id="payPass" type="password" placeholder="支付密码（可选，只存本机）">
-<p class="tip warn">汇付走链接支付、一般不需支付密码；自动支付只在锁单没直接给链接时带密码调支付接口。保持页面前台、别锁屏、关VPN。频繁锁单可能禁购封号，未支付订单算锁单，别误取消。</p>
+<label class="chk"><input type="checkbox" id="autoPay" checked> 快付通余额自动支付</label>
+<input id="payPass" type="password" placeholder="支付密码（快付通必填，只存本机）">
+<label class="chk"><input type="checkbox" id="huifuLink"> 汇付链接备选（默认关）</label>
+<p class="tip warn">锁单成功立刻用快付通余额自动支付，需填支付密码且余额备足（单价x数量）；余额不足会微信推送提示充值。汇付链接备选开启时改走汇付链接付款。保持页面前台、别锁屏、关VPN。频繁锁单可能禁购封号，未支付订单算锁单，别误取消。</p>
 </section>
 
 <section>
@@ -86,7 +87,7 @@ button:disabled{opacity:.45}
 </section>
 
 <section id="payBox">
-<h2>汇付支付链接</h2>
+<h2>支付链接（汇付备选）</h2>
 <div class="big" id="payInfo"></div>
 <a id="payLink" href="#" target="_blank" rel="noopener">立刻打开汇付支付</a>
 </section>
@@ -105,7 +106,7 @@ button:disabled{opacity:.45}
 "use strict";
 var API="https://gateway.maitan.net/lafe";
 var LS_KEY="maitan_rush_v1";
-var state={accounts:[],spt1:"",spt2:"",watch:{name:"",price:"",num:10,autoPay:false,payPass:""},notice:{on:false,interval:5,cap:10}};
+var state={accounts:[],spt1:"",spt2:"",watch:{name:"",price:"",num:10,autoPay:true,payPass:"",huifuLink:false},notice:{on:false,interval:5,cap:10}};
 var running=false,wakeLock=null,noticeSeen=null;
 
 function $(id){return document.getElementById(id);}
@@ -116,7 +117,7 @@ function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 function save(){
   state.accounts.forEach(function(a){a.token=a._token||a.token||"";delete a.password;delete a._loginP;delete a._hfPay;});
   state.spt1=$("spt1").value.trim();state.spt2=$("spt2").value.trim();
-  state.watch={name:$("watchName").value.trim(),price:$("watchPrice").value.trim(),num:parseInt($("watchNum").value,10)||10,autoPay:$("autoPay").checked,payPass:$("payPass").value};
+  state.watch={name:$("watchName").value.trim(),price:$("watchPrice").value.trim(),num:parseInt($("watchNum").value,10)||10,autoPay:$("autoPay").checked,payPass:$("payPass").value,huifuLink:$("huifuLink").checked};
   state.notice={on:$("noticeOn").checked,interval:parseInt($("noticeInterval").value,10)||5,cap:parseInt($("noticeCap").value,10)||10};
   try{localStorage.setItem(LS_KEY,JSON.stringify(state));}catch(e){}
 }
@@ -125,7 +126,7 @@ function load(){
   state.accounts=(state.accounts||[]).map(function(a){return {phone:a.phone,enabled:a.enabled!==false,_token:a.token||a._token||"",_status:a._status||(a.token?"已登录（token已存）":"未登录")};});
   $("spt1").value=state.spt1||"";$("spt2").value=state.spt2||"";
   $("watchName").value=state.watch.name||"";$("watchPrice").value=state.watch.price||"";
-  $("watchNum").value=state.watch.num||10;$("autoPay").checked=!!state.watch.autoPay;$("payPass").value=state.watch.payPass||"";
+  $("watchNum").value=state.watch.num||10;$("autoPay").checked=state.watch.huifuLink===undefined?true:!!state.watch.autoPay;$("payPass").value=state.watch.payPass||"";$("huifuLink").checked=!!state.watch.huifuLink;
   $("noticeOn").checked=!!state.notice.on;$("noticeInterval").value=state.notice.interval||5;$("noticeCap").value=state.notice.cap||10;
   renderAccs();
 }
@@ -175,8 +176,8 @@ async function smsLogin(acc,code){
     var j=await api("POST","/ums/login/sms",{phone:acc.phone,code:code,source:"web"});
     if(!isOk(j)||!j.data||!j.data.accessToken)throw new Error((j&&j.msg)||"登录失败");
     acc._token=j.data.accessToken;acc._hfPay=j.data.hfPay;
-    var hf=await checkHuifu(acc);
-    acc._status="登录成功，"+hf.msg;
+    var kf=await checkKft(acc);
+    acc._status="登录成功，"+kf.msg;
     log(maskPhone(acc.phone)+" "+acc._status);
   }catch(e){
     acc._status="登录失败："+e.message;
@@ -200,11 +201,23 @@ async function checkHuifu(acc){
   if(st===3)return {ok:false,msg:"汇付钱包已禁用"};
   return {ok:false,msg:"汇付未开通（hfStatus="+st+"），先去App开通"};
 }
+async function checkKft(acc){
+  var token=await ensureToken(acc);
+  var j=await api("GET","/wallet/check",null,token);
+  if(isAuthFail(j)){acc._token="";save();return {ok:false,msg:"登录失效，重新发验证码登录"};}
+  if(!isOk(j))return {ok:false,msg:(j&&j.msg)||"快付通检查失败"};
+  var st=j.data&&j.data.kftStatus;
+  if(st!==1)return {ok:false,msg:"快付通未开通（kftStatus="+st+"），先去App开通"};
+  var b=await api("GET","/wallet/balance?coinType=2",null,token);
+  var bal=null;
+  if(isOk(b)&&b.data){var v=parseFloat(b.data.availBalance!=null?b.data.availBalance:b.data.balance);if(!isNaN(v))bal=v;}
+  return {ok:true,balance:bal,msg:"快付通已开通"+(bal!=null?" 余额¥"+bal.toFixed(2):" 余额查不到")};
+}
 async function testLogin(acc){
   try{
     if(!acc._token)throw new Error("未登录，先发验证码登录");
-    var hf=await checkHuifu(acc);
-    acc._status=hf.ok?"已登录，"+hf.msg:hf.msg;
+    var kf=await checkKft(acc);
+    acc._status=kf.ok?"已登录，"+kf.msg:kf.msg;
     log(maskPhone(acc.phone)+" "+acc._status);
   }catch(e){
     acc._status=e.message;
@@ -271,17 +284,44 @@ async function payLinkFor(acc,orderId){
   log(maskPhone(acc.phone)+" 支付接口返回 "+JSON.stringify(j).slice(0,300));
   return extractLink(j&&j.data);
 }
+async function payKft(acc,orderId){
+  var token=await ensureToken(acc);
+  var body={orderID:orderId,payPassword:state.watch.payPass,payChannel:3,redirectUrl:"https://veins.maitan.net/profile/?hf_return=1"};
+  var j=await api("POST","/oms/v2/order/c2c/pay",body,token);
+  log(maskPhone(acc.phone)+" 快付通支付返回 "+JSON.stringify(j).slice(0,300));
+  return j;
+}
 async function batchWorker(acc,ctx){
   while(running&&!ctx.done){
     try{
       var token=await ensureToken(acc);
-      var body={payChannel:7,deviceInfo:"Web/Mobile",mac:"web",redirectUrl:"https://veins.maitan.net/profile/?hf_return=1",pid:ctx.pid,num:ctx.num,maxPrice:String(ctx.price)};
+      var body={payChannel:state.watch.huifuLink?7:3,deviceInfo:"Web/Mobile",mac:"web",redirectUrl:"https://veins.maitan.net/profile/?hf_return=1",pid:ctx.pid,num:ctx.num,maxPrice:String(ctx.price)};
       var j=await api("POST","/oms/v2/order/c2c/batch/create/free",body,token);
       if(isOk(j)&&j.data&&(j.data.id||j.data.orderNo)){
         if(ctx.done)return;
         ctx.done=true;
         var oid=String(j.data.id||j.data.orderNo);
         log(maskPhone(acc.phone)+" 批量锁单成功《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid+" 原始"+JSON.stringify(j.data).slice(0,300));
+        if(!state.watch.huifuLink&&state.watch.autoPay){
+          var pj=null;
+          try{pj=await payKft(acc,oid);}catch(e){log(maskPhone(acc.phone)+" 快付通支付异常："+e.message);}
+          if(pj&&isOk(pj)){
+            log(maskPhone(acc.phone)+" 快付通余额支付成功《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid);
+            await pushWx("脉探快付通支付成功 "+maskPhone(acc.phone)+" 《"+ctx.name+"》单价"+ctx.price+"数量"+ctx.num+" 订单"+oid);
+            return;
+          }
+          var pmsg=(pj&&pj.msg)||"支付失败";
+          if(/余额不足|可用余额|insufficient/i.test(pmsg)){
+            log(maskPhone(acc.phone)+" 快付通余额不足停该号："+pmsg+" 订单"+oid+"未付，去App订单处理");
+            await pushWx("脉探快付通余额不足 "+maskPhone(acc.phone)+" 请充值 《"+ctx.name+"》订单"+oid+"未付");
+            return;
+          }
+          log(maskPhone(acc.phone)+" 快付通支付失败继续盯："+pmsg+" 订单"+oid+"未付");
+          await pushWx("脉探快付通支付失败继续盯 "+maskPhone(acc.phone)+" "+pmsg+" 订单"+oid);
+          ctx.done=false;
+          await sleep(1000);
+          continue;
+        }
         await pushWx("脉探锁单成功 "+maskPhone(acc.phone)+" 《"+ctx.name+"》单价"+ctx.price+"数量"+ctx.num+" 汇付链接马上跟上");
         var link=extractLink(j.data);
         if(!link){try{link=await payLinkFor(acc,oid);}catch(e){log("捞链接失败："+e.message);}}
@@ -317,8 +357,19 @@ async function runBatch(name,price,num,source){
     var ctx={pid:prod.pid,name:name,price:price,num:num,done:false};
     jobs.push((async function(){
       try{
-        var hf=await checkHuifu(acc);
-        if(!hf.ok){log(maskPhone(acc.phone)+" 跳过："+hf.msg);return;}
+        if(state.watch.huifuLink){
+          var hf=await checkHuifu(acc);
+          if(!hf.ok){log(maskPhone(acc.phone)+" 跳过："+hf.msg);return;}
+        }else{
+          var kf=await checkKft(acc);
+          if(!kf.ok){log(maskPhone(acc.phone)+" 跳过："+kf.msg);return;}
+          log(maskPhone(acc.phone)+" "+kf.msg);
+          if(kf.balance!=null&&kf.balance<price*num){
+            log(maskPhone(acc.phone)+" 快付通余额不足跳过：余额¥"+kf.balance.toFixed(2)+" 需¥"+(price*num).toFixed(2));
+            await pushWx("脉探快付通余额不足 "+maskPhone(acc.phone)+" 余额"+kf.balance.toFixed(2)+"需"+(price*num).toFixed(2)+" 请充值");
+            return;
+          }
+        }
       }catch(e){log(maskPhone(acc.phone)+" 登录失败跳过："+e.message);return;}
       await Promise.all([batchWorker(acc,ctx),batchWorker(acc,ctx)]);
     })());
@@ -384,6 +435,7 @@ async function start(){
   if(!accs.length){log("先添加并启用至少一个账号");return;}
   var name=state.watch.name,price=parseFloat(state.watch.price),num=state.watch.num;
   if(!state.notice.on&&(!name||!(price>0))){log("填藏品名和单价，或只开公告监控");return;}
+  if(!state.watch.huifuLink&&state.watch.autoPay&&!state.watch.payPass){log("快付通自动支付必填支付密码");return;}
   running=true;noticeSeen=null;
   $("btnStart").disabled=true;$("btnStart").textContent="批量下单中...";
   try{if(navigator.wakeLock)wakeLock=await navigator.wakeLock.request("screen");}catch(e){}
@@ -414,6 +466,7 @@ $("btnStart").onclick=start;
 $("btnStop").onclick=stop;
 ["spt1","spt2","watchName","watchPrice","watchNum","payPass","noticeInterval","noticeCap"].forEach(function(id){$(id).addEventListener("change",save);});
 $("autoPay").addEventListener("change",save);
+$("huifuLink").addEventListener("change",save);
 $("noticeOn").addEventListener("change",save);
 load();
 log("脉探捡漏页就绪：加账号发验证码登录，填SPT测试推送，填藏品名单价数量点开始");
