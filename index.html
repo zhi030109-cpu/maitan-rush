@@ -292,11 +292,10 @@ async function batchWorker(acc,ctx){
   while(running&&!ctx.done){
     try{
       var token=await ensureToken(acc);
-      var body={payChannel:state.watch.huifuLink?7:3,deviceInfo:"Web/Mobile",mac:"web",redirectUrl:"https://veins.maitan.net/profile/?hf_return=1",pid:ctx.pid,num:ctx.num,maxPrice:String(ctx.price)};
+      var body={payChannel:state.watch.huifuLink?7:3,deviceInfo:"Web/Mobile",mac:"web",redirectUrl:"https://veins.maitan.net/profile/?hf_return=1",pid:ctx.pid,num:Math.max(1,ctx.num-(ctx.bought||0)),maxPrice:String(ctx.price)};
       var j=await api("POST","/oms/v2/order/c2c/batch/create/free",body,token);
       if(isOk(j)&&j.data&&(j.data.id||j.data.orderNo)){
-        if(ctx.done)return;
-        ctx.done=true;
+        var got=Number(j.data.num)||1;ctx.bought=(ctx.bought||0)+got;ctx.done=ctx.bought>=ctx.num;log(maskPhone(acc.phone)+' 已买'+ctx.bought+'/'+ctx.num);
         var oid=String(j.data.id||j.data.orderNo);
         log(maskPhone(acc.phone)+" 批量锁单成功《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid+" 原始"+JSON.stringify(j.data).slice(0,300));
         if(!state.watch.huifuLink&&state.watch.autoPay){
@@ -305,7 +304,7 @@ async function batchWorker(acc,ctx){
           if(pj&&isOk(pj)){
             log(maskPhone(acc.phone)+" 快付通余额支付成功《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid);
             await pushWx("脉探快付通支付成功 "+maskPhone(acc.phone)+" 《"+ctx.name+"》单价"+ctx.price+"数量"+ctx.num+" 订单"+oid);
-            return;
+            if(ctx.done)return;await sleep(50);continue;
           }
           var pmsg=(pj&&pj.msg)||"支付失败";
           if(/余额不足|可用余额|insufficient/i.test(pmsg)){
@@ -330,7 +329,7 @@ async function batchWorker(acc,ctx){
           log("没捞到汇付链接，去脉探App订单里付款，不要重复下单");
           await pushWx("脉探锁单成功但没捞到链接 去App订单付款 《"+ctx.name+"》订单"+oid);
         }
-        return;
+        if(ctx.done)return;await sleep(50);continue;
       }
       var msg=(j&&j.msg)||("code="+(j&&j.code));
       if(isAuthFail(j)){acc._token="";save();log(maskPhone(acc.phone)+" 登录失效停该号，重新验证码登录："+msg);await pushWx("脉探登录失效 "+maskPhone(acc.phone)+" 重新验证码登录");return;}
