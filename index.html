@@ -45,16 +45,15 @@ button:disabled{opacity:.45}
 <body>
 <header>
 <h1>脉探市场捡漏</h1>
-<p>账号密码登录，批量下单（意向单价+数量，平台配最优挂单），汇付钱包提取链接支付。2路200毫秒连打，频繁退避2.5秒，锁单先微信推送再捞汇付链接。</p>
+<p>账号验证码登录，批量下单（意向单价+数量，平台配最优挂单），汇付钱包提取链接支付。2路200毫秒连打，频繁退避2.5秒，锁单先微信推送再捞汇付链接。</p>
 </header>
 
 <section>
 <h2>第1步 账号（多账号）</h2>
 <div id="accList"></div>
 <input id="newPhone" inputmode="tel" placeholder="手机号">
-<input id="newPass" type="password" placeholder="登录密码">
 <button id="btnAddAcc">添加账号</button>
-<p class="tip">账号密码只存本机浏览器。测登录会同时检查汇付钱包是否开通，未开通的号跳过不抢。</p>
+<p class="tip">每号点发验证码，填短信验证码登录，token只存本机浏览器。登录后检查汇付钱包是否开通，未开通的号跳过不抢。token失效需重新验证码登录。</p>
 </section>
 
 <section>
@@ -115,6 +114,7 @@ function log(msg){var el=$("log");el.textContent+="["+now()+"] "+msg+"\n";el.scr
 function maskPhone(p){p=String(p||"");return p.length>=7?p.slice(0,3)+"****"+p.slice(-4):p;}
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 function save(){
+  state.accounts.forEach(function(a){a.token=a._token||a.token||"";delete a.password;delete a._loginP;delete a._hfPay;});
   state.spt1=$("spt1").value.trim();state.spt2=$("spt2").value.trim();
   state.watch={name:$("watchName").value.trim(),price:$("watchPrice").value.trim(),num:parseInt($("watchNum").value,10)||10,autoPay:$("autoPay").checked,payPass:$("payPass").value};
   state.notice={on:$("noticeOn").checked,interval:parseInt($("noticeInterval").value,10)||5,cap:parseInt($("noticeCap").value,10)||10};
@@ -122,6 +122,7 @@ function save(){
 }
 function load(){
   try{var s=JSON.parse(localStorage.getItem(LS_KEY)||"null");if(s)state=s;}catch(e){}
+  state.accounts=(state.accounts||[]).map(function(a){return {phone:a.phone,enabled:a.enabled!==false,_token:a.token||a._token||"",_status:a._status||(a.token?"已登录（token已存）":"未登录")};});
   $("spt1").value=state.spt1||"";$("spt2").value=state.spt2||"";
   $("watchName").value=state.watch.name||"";$("watchPrice").value=state.watch.price||"";
   $("watchNum").value=state.watch.num||10;$("autoPay").checked=!!state.watch.autoPay;$("payPass").value=state.watch.payPass||"";
@@ -133,9 +134,12 @@ function renderAccs(){
   state.accounts.forEach(function(acc,i){
     var d=document.createElement("div");d.className="card";
     d.innerHTML='<div class="top"><div class="name">'+maskPhone(acc.phone)+'</div><label class="switch"><input type="checkbox" '+(acc.enabled===false?"":"checked")+'><i></i></label></div>'+
-      '<div class="sub">'+(acc._status||"未测登录")+'</div>'+
-      '<div class="ops"><button class="ghost" data-act="test">测登录</button><button class="danger" data-act="del">删除</button></div>';
+      '<div class="sub">'+(acc._status||"未登录")+'</div>'+
+      '<div class="row"><input data-code inputmode="numeric" maxlength="6" placeholder="短信验证码"><button class="ghost" data-act="send">发验证码</button></div>'+
+      '<div class="ops"><button data-act="login">验证码登录</button><button class="ghost" data-act="test">测状态</button><button class="danger" data-act="del">删除</button></div>';
     d.querySelector("input[type=checkbox]").onchange=function(e){acc.enabled=e.target.checked;save();};
+    d.querySelector('[data-act=send]').onclick=function(e){sendCode(acc,e.target);};
+    d.querySelector('[data-act=login]').onclick=function(){smsLogin(acc,d.querySelector('[data-code]').value.trim());};
     d.querySelector('[data-act=test]').onclick=function(){testLogin(acc);};
     d.querySelector('[data-act=del]').onclick=function(){state.accounts.splice(i,1);save();renderAccs();};
     box.appendChild(d);
@@ -153,22 +157,42 @@ async function api(method,path,body,token){
 function isOk(j){return j&&Number(j.code)===200;}
 function isFrequent(msg){return /访问频繁|非法请求|频繁|too many/i.test(String(msg||""));}
 function isAuthFail(j){return j&&(Number(j.code)===401||Number(j.code)===7||/无效token|请登录|登录过期|未登录/i.test(String(j.msg||"")));}
-async function login(acc){
-  var j=await api("POST","/ums/login/password",{phone:acc.phone,password:acc.password});
-  if(!isOk(j)||!j.data||!j.data.accessToken)throw new Error((j&&j.msg)||"登录失败");
-  acc._token=j.data.accessToken;acc._hfPay=j.data.hfPay;
-  return acc._token;
+async function sendCode(acc,btn){
+  if(!/^1[3-9]\d{9}$/.test(acc.phone)){log(maskPhone(acc.phone)+" 手机号不正确");return;}
+  if(btn&&btn.disabled)return;
+  try{
+    var j=await api("POST","/ums/sms/code",{phone:acc.phone});
+    if(!isOk(j))throw new Error((j&&j.msg)||"发送失败");
+    log(maskPhone(acc.phone)+" 验证码已发送");
+    if(btn){var left=60;btn.disabled=true;btn.textContent=left+"秒后重发";
+      var iv=setInterval(function(){left--;if(left<=0){clearInterval(iv);btn.disabled=false;btn.textContent="发验证码";}else btn.textContent=left+"秒后重发";},1000);}
+  }catch(e){log(maskPhone(acc.phone)+" 发验证码失败："+e.message);}
+}
+async function smsLogin(acc,code){
+  if(!/^\d{6}$/.test(code)){log(maskPhone(acc.phone)+" 填6位短信验证码");return;}
+  try{
+    log(maskPhone(acc.phone)+" 验证码登录中...");
+    var j=await api("POST","/ums/login/sms",{phone:acc.phone,code:code,source:"web"});
+    if(!isOk(j)||!j.data||!j.data.accessToken)throw new Error((j&&j.msg)||"登录失败");
+    acc._token=j.data.accessToken;acc._hfPay=j.data.hfPay;
+    var hf=await checkHuifu(acc);
+    acc._status="登录成功，"+hf.msg;
+    log(maskPhone(acc.phone)+" "+acc._status);
+  }catch(e){
+    acc._status="登录失败："+e.message;
+    log(maskPhone(acc.phone)+" "+acc._status+"（Failed to fetch多为网络或CORS被拦，关VPN切网络重试）");
+  }
+  save();renderAccs();
 }
 function ensureToken(acc){
   if(acc._token)return Promise.resolve(acc._token);
-  if(!acc._loginP)acc._loginP=login(acc).catch(function(e){acc._loginP=null;throw e;});
-  return acc._loginP;
+  return Promise.reject(new Error("未登录，先发验证码登录"));
 }
-async function relogin(acc){acc._token=null;acc._loginP=null;return ensureToken(acc);}
+async function relogin(acc){acc._token="";save();throw new Error("登录失效，重新发验证码登录");}
 async function checkHuifu(acc){
   var token=await ensureToken(acc);
   var j=await api("GET","/wallet/check",null,token);
-  if(isAuthFail(j)){token=await relogin(acc);j=await api("GET","/wallet/check",null,token);}
+  if(isAuthFail(j)){acc._token="";save();return {ok:false,msg:"登录失效，重新发验证码登录"};}
   if(!isOk(j))return {ok:false,msg:(j&&j.msg)||"汇付检查失败"};
   var st=j.data&&j.data.hfStatus;
   if(st===1||acc._hfPay===true)return {ok:true,msg:"汇付已开通"};
@@ -178,16 +202,15 @@ async function checkHuifu(acc){
 }
 async function testLogin(acc){
   try{
-    log(maskPhone(acc.phone)+" 登录中...");
-    await relogin(acc);
+    if(!acc._token)throw new Error("未登录，先发验证码登录");
     var hf=await checkHuifu(acc);
-    acc._status="登录成功，"+hf.msg;
+    acc._status=hf.ok?"已登录，"+hf.msg:hf.msg;
     log(maskPhone(acc.phone)+" "+acc._status);
   }catch(e){
-    acc._status="登录失败："+e.message;
-    log(maskPhone(acc.phone)+" "+acc._status+"（Failed to fetch多为网络或CORS被拦，关VPN切网络重试）");
+    acc._status=e.message;
+    log(maskPhone(acc.phone)+" "+acc._status);
   }
-  renderAccs();
+  save();renderAccs();
 }
 async function pushWx(content,url){
   save();
@@ -273,7 +296,7 @@ async function batchWorker(acc,ctx){
         return;
       }
       var msg=(j&&j.msg)||("code="+(j&&j.code));
-      if(isAuthFail(j)){log(maskPhone(acc.phone)+" 登录失效重登："+msg);await relogin(acc);continue;}
+      if(isAuthFail(j)){acc._token="";save();log(maskPhone(acc.phone)+" 登录失效停该号，重新验证码登录："+msg);await pushWx("脉探登录失效 "+maskPhone(acc.phone)+" 重新验证码登录");return;}
       if(isFrequent(msg)){log(maskPhone(acc.phone)+" 访问频繁，退避2.5秒");await sleep(2500);continue;}
       if(/余额不足|未开通|冻结|禁用|实名/.test(msg)){log(maskPhone(acc.phone)+" 停该号："+msg);await pushWx("脉探停号 "+maskPhone(acc.phone)+" "+msg);return;}
       var t=Date.now();
@@ -379,10 +402,11 @@ function stop(){
   log("已停止");
 }
 $("btnAddAcc").onclick=function(){
-  var phone=$("newPhone").value.trim(),pass=$("newPass").value;
-  if(!phone||!pass){log("填手机号和登录密码");return;}
-  state.accounts.push({phone:phone,password:pass,enabled:true});
-  $("newPhone").value="";$("newPass").value="";
+  var phone=$("newPhone").value.trim();
+  if(!/^1[3-9]\d{9}$/.test(phone)){log("填正确手机号");return;}
+  if(state.accounts.some(function(a){return a.phone===phone;})){log("该手机号已添加");return;}
+  state.accounts.push({phone:phone,enabled:true,_token:"",_status:"未登录"});
+  $("newPhone").value="";
   save();renderAccs();log("已添加账号 "+maskPhone(phone));
 };
 $("btnTestPush").onclick=async function(){save();await pushWx("脉探捡漏测试推送 "+now());};
@@ -392,7 +416,7 @@ $("btnStop").onclick=stop;
 $("autoPay").addEventListener("change",save);
 $("noticeOn").addEventListener("change",save);
 load();
-log("脉探捡漏页就绪：加账号测登录，填SPT测试推送，填藏品名单价数量点开始");
+log("脉探捡漏页就绪：加账号发验证码登录，填SPT测试推送，填藏品名单价数量点开始");
 </script>
 </body>
 </html>
