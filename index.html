@@ -544,7 +544,7 @@ $("btnSell").onclick=async function(){
         if(isAuthFail(sj)){token=await relogin(sellAcc);sj=await api("POST","/mall/v2/market/listing/create",body,token);}
         done++;
         if(isOk(sj)){ok++;log("寄售成功 "+g.name+" #"+num+" ¥"+price);}
-        else{fail++;log("寄售失败 "+g.name+" #"+num+" "+((sj&&sj.msg)||JSON.stringify(sj).slice(0,150)));}
+        else{fail++;log("寄售失败 "+g.name+" #"+num+" "+((sj&&sj.msg)||JSON.stringify(sj).slice(0,150)));if(isFrequent((sj&&sj.msg)||"")){log("寄售频繁，退避30秒");await sleep(30000);}}
       }catch(e){done++;fail++;log("寄售网络错误 "+g.name+" #"+num+" "+e.message);}
       await sleep(1000);
     }
