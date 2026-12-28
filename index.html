@@ -546,7 +546,7 @@ $("btnSell").onclick=async function(){
         if(isOk(sj)){ok++;log("寄售成功 "+g.name+" #"+num+" ¥"+price);}
         else{fail++;log("寄售失败 "+g.name+" #"+num+" "+((sj&&sj.msg)||JSON.stringify(sj).slice(0,150)));}
       }catch(e){done++;fail++;log("寄售网络错误 "+g.name+" #"+num+" "+e.message);}
-      await sleep(200);
+      await sleep(1000);
     }
     if(cap&&done>=cap)break;
   }
