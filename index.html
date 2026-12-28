@@ -304,7 +304,7 @@ async function resolveProduct(name){
     var list=(j.data&&j.data.list)||[];
     for(var i=0;i<list.length;i++){
       var p=list[i],pn=p.name||p.productName||"";
-      if(pn===name)return {pid:String(p.productId||p.id||""),name:pn,listingCount:p.listingCount};
+      if(normName(pn)===normName(name))return {pid:String(p.productId||p.id||""),name:pn,listingCount:p.listingCount};
     }
     if(list.length<100)break;
   }
@@ -526,19 +526,21 @@ async function fetchNotices(){
   if(!isOk(j))throw new Error((j&&j.msg)||"公告列表失败");
   return (j.data&&j.data.list)||[];
 }
-function stripHtml(t){return String(t||"").replace(/<[^>]*>/g,"");}
+function decodeEnt(t){return String(t==null?"":t).replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&nbsp;/gi," ").replace(/&#(\d+);/g,function(m,c){return String.fromCharCode(+c);}).replace(/&#x([0-9a-f]+);/gi,function(m,c){return String.fromCharCode(parseInt(c,16));}).replace(/&amp;/gi,"&");}
+function normName(s){return decodeEnt(s).replace(/[\s\u3000]+/g,"").toLowerCase();}
+function stripHtml(t){return decodeEnt(String(t||"").replace(/<[^>]*>/g,""));} 
 function parseNoticeNames(item){
-  var text=(item.title||"")+" "+stripHtml(item.content||"");
+  var text=decodeEnt(item.title||"")+" "+stripHtml(item.content||"");
   var names=[],m,re=/《([^》]{1,40})》/g;
-  while((m=re.exec(text))!==null){if(names.indexOf(m[1])<0)names.push(m[1]);}
+  while((m=re.exec(text))!==null){var nn=m[1].trim();if(nn&&names.indexOf(nn)<0)names.push(nn);}
   return names;
 }
 async function noticeTrigger(item){
   var url="https://veins.maitan.net/announcement/";
   log("新公告："+item.title);var _nb=document.getElementById("noticeBar");if(_nb)_nb.textContent="公告："+item.title;
   await pushWx("脉探新公告 "+item.title,url);
-  var kw=(state.notice.keyword||"").trim();
-  var fullText=(item.title||"")+" "+stripHtml(item.content||"");
+  var kw=decodeEnt(state.notice.keyword||"").trim();
+  var fullText=decodeEnt(item.title||"")+" "+stripHtml(item.content||"");
   if(kw&&fullText.indexOf(kw)<0){log("公告不含关键词《"+kw+"》，只推送不锁单");return;}
   var names=parseNoticeNames(item);
   if(kw&&names.indexOf(kw)<0)names.push(kw);
