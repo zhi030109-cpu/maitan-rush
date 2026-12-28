@@ -37,7 +37,7 @@ button:disabled{opacity:.45}
 .switch i{position:absolute;inset:0;background:#cbd5e1;border-radius:999px;transition:.2s}
 .switch i:after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;background:#fff;border-radius:50%;transition:.2s}
 .switch input:checked+i{background:#16a34a}.switch input:checked+i:after{left:23px}
-#payBox{display:none;background:#fff7e6;border:2px solid #f59e0b}
+#payBox{background:#fff7e6;border:2px solid #f59e0b}
 #payBox .big{font-size:18px;font-weight:700;line-height:1.5;word-break:break-all}
 #payBox a{display:block;text-align:center;background:#f59e0b;color:#fff;text-decoration:none;font-size:18px;font-weight:700;padding:16px;border-radius:12px;margin-top:10px}
 #log{background:#0b1220;color:#4ade80;border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.7;height:260px;overflow-y:auto;white-space:pre-wrap;word-break:break-all}
@@ -88,11 +88,15 @@ button:disabled{opacity:.45}
 <input id="watchPrice" inputmode="decimal" placeholder="最高单价（意向单价）">
 <input id="watchNum" inputmode="numeric" placeholder="数量" value="10">
 </div>
-<p class="tip">批量购买：最高单价匹配最优挂单，单次最多10件。2路200毫秒连打，频繁退避2秒。</p>
+<label class="chk"><input type="radio" name="buyMode" id="modeBatch" checked> 批量购买（最高单价匹配最优挂单，单次最多10件，填12自动分两轮）</label>
+<label class="chk"><input type="radio" name="buyMode" id="modeDelegate"> 委托排队（预付，服务器自动撮合）</label>
+<div class="row"><label class="tip" style="flex:1">间隔ms<input id="watchInterval" inputmode="numeric" placeholder="间隔ms" value="200"></label></div>
+<p class="tip">批量购买2路连打，间隔按上面ms，频繁退避2秒；数量超过10自动分轮（每轮最多10）。委托排队只提交一次预付委托，服务器自动撮合，不连打。</p>
 </section>
 <section>
 <h2>支付（快付通）</h2>
-<label class="chk"><input type="checkbox" id="autoPay" checked> 快付通余额自动支付</label>
+<label class="chk"><input type="radio" name="payMode" id="autoPay" checked> 自动支付（快付通余额，锁到立刻付）</label>
+<label class="chk"><input type="radio" name="payMode" id="manualPay"> 手动支付（锁到只推送，自己去订单付）</label>
 <input id="payPass" type="password" placeholder="支付密码（快付通必填，只存本机）">
 <label class="chk"><input type="checkbox" id="huifuLink"> 汇付链接备选（默认关）</label>
 <p class="tip warn">锁单成功立刻用快付通余额自动支付，需填支付密码且余额备足（单价x数量）；余额不足会微信推送提示充值。汇付链接备选开启时改走汇付链接付款。保持页面前台、别锁屏、关VPN。频繁锁单可能禁购封号，未支付订单算锁单，别误取消。</p>
@@ -102,14 +106,22 @@ button:disabled{opacity:.45}
 <label class="chk"><input type="checkbox" id="noticeOn"> 开启公告监控</label>
 <div class="row">
 <input id="noticeInterval" inputmode="numeric" placeholder="轮询间隔秒" value="5">
-<input id="noticeCap" inputmode="numeric" placeholder="每号批量锁几份" value="10">
+<input id="noticeCap" inputmode="numeric" placeholder="份数（每号）" value="10">
+</div>
+<div class="row">
+<input id="noticeKeyword" placeholder="藏品名关键词（可空）">
+<input id="noticeHardCap" inputmode="decimal" placeholder="硬上限（可空）">
 </div>
 <p class="tip warn">开启后点底部一键上车：先拉公告建基线（已有公告不触发），之后轮询新公告，解析涉及藏品，查当前价，锁单价不高于当前价115%才自动批量锁单，超过不锁并推送说明。解析不到藏品只推送公告。公告监控与手动盯单可同时开，停止按钮全停。</p>
 </section>
 <section id="payBox">
-<h2>支付链接（汇付备选）</h2>
+<h2>订单 / 收银台</h2>
 <div class="big" id="payInfo"></div>
-<a id="payLink" href="#" target="_blank" rel="noopener">立刻打开汇付支付</a>
+<label class="tip">订单号（锁到后显示）</label><input id="orderIdBox" placeholder="订单号（锁到后显示）">
+<label class="tip">收银台链接（锁到后自动填，汇付单才有）</label><input id="payLinkBox" placeholder="收银台链接">
+<div class="row"><button type="button" id="btnOpenPay">打开支付链接</button><button type="button" class="ghost" id="btnCopyPay">复制链接</button></div>
+<div class="row" style="margin-top:8px"><button type="button" class="danger" id="btnCancelOrder">取消订单</button><button type="button" class="danger" id="btnCancelDelegate">取消委托</button></div>
+<a id="payLink" href="#" target="_blank" rel="noopener" style="display:none">立刻打开汇付支付</a>
 </section>
 <div id="logSlotJianlou"></div>
 </div>
@@ -167,7 +179,7 @@ button:disabled{opacity:.45}
 "use strict";
 var API="https://gateway.maitan.net/lafe";
 var LS_KEY="maitan_rush_v1";
-var state={accounts:[],spt1:"",spt2:"",watch:{name:"",price:"",num:10,autoPay:true,payPass:"",huifuLink:false},notice:{on:false,interval:5,cap:10}};
+var state={accounts:[],spt1:"",spt2:"",watch:{name:"",price:"",num:10,autoPay:true,payPass:"",huifuLink:false,mode:"batch",interval:200},notice:{on:false,interval:5,cap:10,keyword:"",hardCap:""}};
 var running=false,wakeLock=null,noticeSeen=null;
 
 function $(id){return document.getElementById(id);}
@@ -178,8 +190,8 @@ function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 function save(){
   state.accounts.forEach(function(a){a.token=a._token||a.token||"";delete a._loginP;delete a._hfPay;});
   state.spt1=$("spt1").value.trim();state.spt2=$("spt2").value.trim();
-  state.watch={name:$("watchName").value.trim(),price:$("watchPrice").value.trim(),num:parseInt($("watchNum").value,10)||10,autoPay:$("autoPay").checked,payPass:$("payPass").value,huifuLink:$("huifuLink").checked};
-  state.notice={on:$("noticeOn").checked,interval:parseInt($("noticeInterval").value,10)||5,cap:parseInt($("noticeCap").value,10)||10};
+  state.watch={name:$("watchName").value.trim(),price:$("watchPrice").value.trim(),num:parseInt($("watchNum").value,10)||10,autoPay:$("autoPay").checked,payPass:$("payPass").value,huifuLink:$("huifuLink").checked,mode:$("modeDelegate").checked?"delegate":"batch",interval:Math.max(50,parseInt($("watchInterval").value,10)||200)};
+  state.notice={on:$("noticeOn").checked,interval:parseInt($("noticeInterval").value,10)||5,cap:parseInt($("noticeCap").value,10)||10,keyword:$("noticeKeyword").value.trim(),hardCap:$("noticeHardCap").value.trim()};
   try{localStorage.setItem(LS_KEY,JSON.stringify(state));}catch(e){}
 }
 function load(){
@@ -188,7 +200,7 @@ function load(){
   $("spt1").value=state.spt1||"";$("spt2").value=state.spt2||"";
   $("watchName").value=state.watch.name||"";$("watchPrice").value=state.watch.price||"";
   $("watchNum").value=state.watch.num||10;$("autoPay").checked=state.watch.huifuLink===undefined?true:!!state.watch.autoPay;$("payPass").value=state.watch.payPass||"";$("huifuLink").checked=!!state.watch.huifuLink;
-  $("noticeOn").checked=!!state.notice.on;$("noticeInterval").value=state.notice.interval||5;$("noticeCap").value=state.notice.cap||10;
+  state.notice=state.notice||{};$("noticeOn").checked=!!state.notice.on;$("noticeInterval").value=state.notice.interval||5;$("noticeCap").value=state.notice.cap||10;$("noticeKeyword").value=state.notice.keyword||"";$("noticeHardCap").value=state.notice.hardCap||"";$("watchInterval").value=(state.watch&&state.watch.interval)||200;$("modeDelegate").checked=state.watch&&state.watch.mode==="delegate";$("modeBatch").checked=!$("modeDelegate").checked;$("manualPay").checked=state.watch&&state.watch.autoPay===false;$("autoPay").checked=!$("manualPay").checked;
   renderAccs();
 }
 function renderAccs(){
@@ -364,9 +376,12 @@ function extractLink(data){
   }
   return "";
 }
-function showPay(info,link){
+var lastOrderId="",lastDelegateId="",lastOrderAcc=null;
+function showPay(info,link,oid,acc){
   $("payBox").style.display="block";$("payInfo").textContent=info;
-  if(link)$("payLink").href=link;
+  if(oid){lastOrderId=String(oid);$("orderIdBox").value=lastOrderId;}
+  if(acc)lastOrderAcc=acc;
+  if(link){$("payLink").href=link;$("payLinkBox").value=link;}
 }
 async function payLinkFor(acc,orderId){
   var token=await ensureToken(acc);
@@ -386,20 +401,30 @@ async function payKft(acc,orderId){
 async function batchWorker(acc,ctx){
   while(running&&!ctx.done){
     try{
+      var remain=ctx.num-(ctx.bought||0)-(ctx.inflight||0);
+      if(remain<=0){await sleep(ctx.interval||200);continue;}
+      var reqNum=Math.min(10,remain);ctx.inflight=(ctx.inflight||0)+reqNum;
       var token=await ensureToken(acc);
-      var body={payChannel:state.watch.huifuLink?7:3,deviceInfo:"Web/Mobile",mac:"web",redirectUrl:"https://veins.maitan.net/profile/?hf_return=1",pid:ctx.pid,num:Math.max(1,ctx.num-(ctx.bought||0)),maxPrice:String(ctx.price)};
+      var body={payChannel:state.watch.huifuLink?7:3,deviceInfo:"Web/Mobile",mac:"web",redirectUrl:"https://veins.maitan.net/profile/?hf_return=1",pid:ctx.pid,num:reqNum,maxPrice:String(ctx.price)};
       var j=await api("POST","/oms/v2/order/c2c/batch/create/free",body,token);
+      ctx.inflight=Math.max(0,(ctx.inflight||0)-reqNum);
       if(isOk(j)&&j.data&&(j.data.id||j.data.orderNo)){
         var got=Number(j.data.num)||1;ctx.bought=(ctx.bought||0)+got;ctx.done=ctx.bought>=ctx.num;log(maskPhone(acc.phone)+' 已买'+ctx.bought+'/'+ctx.num);var _sl=document.getElementById('stLocked');if(_sl)_sl.textContent=ctx.bought+'/'+ctx.num;
         var oid=String(j.data.id||j.data.orderNo);
         log(maskPhone(acc.phone)+" 批量锁单成功《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid+" 原始"+JSON.stringify(j.data).slice(0,300));
+        showPay("《"+ctx.name+"》¥"+ctx.price+"x"+got+" 订单"+oid,extractLink(j.data),oid,acc);
+        if(!state.watch.autoPay){
+          log(maskPhone(acc.phone)+" 手动支付模式：已锁单不自动付，订单"+oid+" 去App订单付款");
+          await pushWx("脉探锁单成功手动支付 "+maskPhone(acc.phone)+" 《"+ctx.name+"》单价"+ctx.price+"数量"+got+" 订单"+oid+" 去App订单付款");
+          if(ctx.done)return;await sleep(ctx.interval||200);continue;
+        }
         if(!state.watch.huifuLink&&state.watch.autoPay){
           var pj=null;
           try{pj=await payKft(acc,oid);}catch(e){log(maskPhone(acc.phone)+" 快付通支付异常："+e.message);}
           if(pj&&isOk(pj)){
             log(maskPhone(acc.phone)+" 快付通余额支付成功《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid);
             await pushWx("脉探快付通支付成功 "+maskPhone(acc.phone)+" 《"+ctx.name+"》单价"+ctx.price+"数量"+ctx.num+" 订单"+oid);
-            if(ctx.done)return;await sleep(200);continue;
+            if(ctx.done)return;await sleep(ctx.interval||200);continue;
           }
           var pmsg=(pj&&pj.msg)||"支付失败";
           if(/余额不足|可用余额|insufficient/i.test(pmsg)){
@@ -417,14 +442,14 @@ async function batchWorker(acc,ctx){
         var link=extractLink(j.data);
         if(!link){try{link=await payLinkFor(acc,oid);}catch(e){log("捞链接失败："+e.message);}}
         if(link){
-          showPay("《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid,link);
+          showPay("《"+ctx.name+"》¥"+ctx.price+"x"+ctx.num+" 订单"+oid,link,oid,acc);
           await pushWx("脉探汇付支付链接 《"+ctx.name+"》单价"+ctx.price+"数量"+ctx.num+" 点链接付款",link);
           try{window.open(link,"_blank");}catch(e){}
         }else{
           log("没捞到汇付链接，去脉探App订单里付款，不要重复下单");
           await pushWx("脉探锁单成功但没捞到链接 去App订单付款 《"+ctx.name+"》订单"+oid);
         }
-        if(ctx.done)return;await sleep(200);continue;
+        if(ctx.done)return;await sleep(ctx.interval||200);continue;
       }
       var msg=(j&&j.msg)||("code="+(j&&j.code));
       if(isAuthFail(j)){acc._token="";save();log(maskPhone(acc.phone)+" 登录失效停该号，重新验证码登录："+msg);await pushWx("脉探登录失效 "+maskPhone(acc.phone)+" 重新验证码登录");return;}
@@ -436,8 +461,36 @@ async function batchWorker(acc,ctx){
       log(maskPhone(acc.phone)+" 请求异常："+e.message);
       await sleep(1000);
     }
-    await sleep(200);
+    await sleep(ctx.interval||200);
   }
+}
+async function runDelegate(name,price,num){
+  var prod=await resolveProduct(name);
+  if(!prod){log("市场里没找到藏品《"+name+"》");await pushWx("脉探没找到藏品 《"+name+"》核对名字");return false;}
+  log("委托排队《"+name+"》pid="+prod.pid+" 最高单价¥"+price+" 数量"+num+" 预付服务器自动撮合");
+  var jobs=state.accounts.filter(function(a){return a.enabled!==false;}).map(async function(acc){
+    try{
+      if(state.watch.huifuLink){var hf=await checkHuifu(acc);if(!hf.ok){log(maskPhone(acc.phone)+" 跳过："+hf.msg);return;}}
+      else{var kf=await checkKft(acc);if(!kf.ok){log(maskPhone(acc.phone)+" 跳过："+kf.msg);return;}
+        if(kf.balance!=null&&kf.balance<price*num){log(maskPhone(acc.phone)+" 快付通余额不足跳过预付：余额¥"+kf.balance.toFixed(2)+" 需¥"+(price*num).toFixed(2));await pushWx("脉探委托预付余额不足 "+maskPhone(acc.phone)+" 请充值");return;}}
+      var token=await ensureToken(acc);
+      var body={payPassword:state.watch.payPass,payChannel:state.watch.huifuLink?7:3,mac:"web",productId:prod.pid,maxPrice:String(price),targetNum:num,redirectUrl:"https://veins.maitan.net/profile/?hf_return=1"};
+      var j=await api("POST","/mall/v2/market/auto_buy/request/create",body,token);
+      log(maskPhone(acc.phone)+" 委托返回 "+JSON.stringify(j).slice(0,400));
+      if(isOk(j)){
+        var req=(j.data&&j.data.request)||j.data||{};
+        var rid=String(req.id||"");lastDelegateId=rid;
+        var link=extractLink(j.data)||(j.data&&(j.data.redirectURL||j.data.redirectUrl))||"";
+        showPay("委托《"+name+"》¥"+price+"x"+num+" 委托号"+rid,link,rid,acc);
+        await pushWx("脉探委托排队已提交 "+maskPhone(acc.phone)+" 《"+name+"》单价"+price+"数量"+num+" 委托号"+rid+" 服务器自动撮合",link);
+      }else{
+        log(maskPhone(acc.phone)+" 委托提交失败："+((j&&j.msg)||JSON.stringify(j).slice(0,200)));
+        await pushWx("脉探委托提交失败 "+maskPhone(acc.phone)+" "+((j&&j.msg)||""));
+      }
+    }catch(e){log(maskPhone(acc.phone)+" 委托异常："+e.message);}
+  });
+  await Promise.all(jobs);
+  return true;
 }
 async function runBatch(name,price,num,source){
   var prod=await resolveProduct(name);
@@ -445,7 +498,7 @@ async function runBatch(name,price,num,source){
   log(source+"《"+name+"》pid="+prod.pid+" 在售"+(prod.listingCount==null?"?":prod.listingCount)+" 单价¥"+price+" 数量"+num);
   var jobs=[];
   state.accounts.filter(function(a){return a.enabled!==false;}).forEach(function(acc){
-    var ctx={pid:prod.pid,name:name,price:price,num:num,done:false};
+    var ctx={pid:prod.pid,name:name,price:price,num:num,done:false,bought:0,inflight:0,interval:(state.watch&&state.watch.interval)||200};
     jobs.push((async function(){
       try{
         if(state.watch.huifuLink){
@@ -484,7 +537,11 @@ async function noticeTrigger(item){
   var url="https://veins.maitan.net/announcement/";
   log("新公告："+item.title);var _nb=document.getElementById("noticeBar");if(_nb)_nb.textContent="公告："+item.title;
   await pushWx("脉探新公告 "+item.title,url);
+  var kw=(state.notice.keyword||"").trim();
+  var fullText=(item.title||"")+" "+stripHtml(item.content||"");
+  if(kw&&fullText.indexOf(kw)<0){log("公告不含关键词《"+kw+"》，只推送不锁单");return;}
   var names=parseNoticeNames(item);
+  if(kw&&names.indexOf(kw)<0)names.push(kw);
   if(!names.length){log("公告没解析到藏品名，只推送不锁单");return;}
   for(var i=0;i<names.length;i++){
     var name=names[i];
@@ -494,6 +551,8 @@ async function noticeTrigger(item){
       var floor=await currentPrice(prod.pid);
       if(!floor){log("《"+name+"》查不到当前价，不锁");await pushWx("脉探查不到当前价 《"+name+"》不锁单");continue;}
       var cap=Math.floor(floor*1.15*100)/100;
+      var hard=parseFloat(state.notice.hardCap);
+      if(hard>0&&cap>hard){cap=hard;log("公告锁单价受硬上限限制 ¥"+hard);}
       log("公告藏品《"+name+"》当前价¥"+floor+" 锁单上限¥"+cap);
       await runBatch(name,cap,state.notice.cap,"公告自动批量锁单");
     }catch(e){log("公告锁单异常《"+name+"》："+e.message);}
@@ -533,7 +592,7 @@ async function start(){
   log("开始："+accs.length+"个账号"+(name?" 手动《"+name+"》¥"+price+"x"+num:"")+(state.notice.on?" 公告监控开":""));
   var jobs=[];
   if(state.notice.on)jobs.push(noticeMonitor());
-  if(name&&price>0)jobs.push(runBatch(name,price,Math.min(10,Math.max(1,num)),"手动批量下单"));
+  if(name&&price>0){if(state.watch.mode==="delegate")jobs.push(runDelegate(name,price,Math.max(1,num)));else jobs.push(runBatch(name,price,Math.max(1,num),"手动批量下单"));}
   await Promise.all(jobs);
   if(running)log("本轮结束");
   stop();
@@ -555,11 +614,34 @@ $("btnAddAcc").onclick=function(){
 $("btnTestPush").onclick=async function(){save();await pushWx("脉探捡漏测试推送 "+now());};
 $("btnStart").onclick=start;
 $("btnStop").onclick=stop;
-["spt1","spt2","watchName","watchPrice","watchNum","payPass","noticeInterval","noticeCap"].forEach(function(id){$(id).addEventListener("change",save);});
+["spt1","spt2","watchName","watchPrice","watchNum","payPass","noticeInterval","noticeCap","watchInterval","noticeKeyword","noticeHardCap"].forEach(function(id){$(id).addEventListener("change",save);});
 $("autoPay").addEventListener("change",save);
 $("huifuLink").addEventListener("change",save);
 $("noticeOn").addEventListener("change",save);
+["modeBatch","modeDelegate","manualPay"].forEach(function(id){$(id).addEventListener("change",save);});
 
+$("btnOpenPay").onclick=function(){var u=$("payLinkBox").value.trim();if(u)window.open(u,"_blank");else log("没有支付链接（快付通单无链接，去App订单付）");};
+$("btnCopyPay").onclick=async function(){var u=$("payLinkBox").value.trim();if(!u){log("没有可复制的链接");return;}try{await navigator.clipboard.writeText(u);log("支付链接已复制");}catch(e){$("payLinkBox").select();log("复制失败，长按链接手动复制");}};
+$("btnCancelOrder").onclick=async function(){
+  var oid=$("orderIdBox").value.trim()||lastOrderId;
+  if(!oid){log("没有订单号可取消");return;}
+  var acc=lastOrderAcc||state.accounts.filter(function(a){return a.enabled!==false;})[0];
+  if(!acc){log("先添加账号");return;}
+  try{var token=await ensureToken(acc);var j=await api("POST","/oms/v2/order/c2c/close",{orderID:oid,id:oid},token);
+  log("取消订单"+oid+" 返回 "+JSON.stringify(j).slice(0,300));
+  if(isOk(j))await pushWx("脉探订单已取消 订单"+oid);
+  }catch(e){log("取消订单异常："+e.message);}
+};
+$("btnCancelDelegate").onclick=async function(){
+  var rid=lastDelegateId||$("orderIdBox").value.trim();
+  if(!rid){log("没有委托号可取消");return;}
+  var acc=lastOrderAcc||state.accounts.filter(function(a){return a.enabled!==false;})[0];
+  if(!acc){log("先添加账号");return;}
+  try{var token=await ensureToken(acc);var j=await api("POST","/mall/v2/market/auto_buy/request/cancel",{id:rid},token);
+  log("取消委托"+rid+" 返回 "+JSON.stringify(j).slice(0,300));
+  if(isOk(j))await pushWx("脉探委托已取消 委托号"+rid);
+  }catch(e){log("取消委托异常："+e.message);}
+};
 var sellGroups=[],sellAcc=null;
 function escHtml(x){return String(x==null?"":x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function sellName(x){return x.name||x.pName||x.productName||"未知藏品";}
