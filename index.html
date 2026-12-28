@@ -528,8 +528,8 @@ $("btnSell").onclick=async function(){
   if(!sellGroups.length){log("先点刷新我的藏品");return;}
   var token;
   try{token=await ensureToken(sellAcc);}catch(e){log("登录失败："+e.message);return;}
-  var channels=await sellPayChannels(sellAcc);
-  log("批量寄售开始 单价¥"+price+" 收款通道"+channels.join(",")+"（3快付通 7汇付）");
+  var channels=[3];
+  log("批量寄售开始 单价¥"+price+" 收款钱包快付通");
   var done=0,ok=0,fail=0;
   for(var gi=0;gi<sellGroups.length;gi++){
     var g=sellGroups[gi],want=Number(g.qty)||0,items=g.items.filter(sellable);
