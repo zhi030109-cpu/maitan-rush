@@ -59,7 +59,7 @@ button:disabled{opacity:.45}
 <section>
 <h2>第2步 WxPusher 推送</h2>
 <input id="spt1" placeholder="SPT（微信1）">
-<input id="spt2" placeholder="SPT（微信2，可空）"><input id="wxAppToken" placeholder="WxPusher appToken（标准推送）" value="AT_CHiMqJK6fe3zrKLOMAmXDwPjCiTZqcak"><input id="wxUid" placeholder="WxPusher UID" value="UID_lxe1TFXhLHrRz759DBp1drGZMlCf">
+<input id="spt2" placeholder="SPT（微信2，可空）"><input id="wxAppToken" placeholder="WxPusher appToken（标准推送）" value=""><input id="wxUid" placeholder="WxPusher UID" value="">
 <button class="ghost" id="btnTestPush">测试推送</button>
 </section>
 
@@ -561,7 +561,7 @@ log("脉探捡漏页就绪：加账号填密码登录，填SPT测试推送，填
 
 <script>
 (function(){
-var AT="AT_CHiMqJK6fe3zrKLOMAmXDwPjCiTZqcak",UID="UID_lxe1TFXhLHrRz759DBp1drGZMlCf";
+var AT="",UID="";
 function g(id){return document.getElementById(id);}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 window.wxCardHtml=function(t,url){
